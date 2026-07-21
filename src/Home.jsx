@@ -14,7 +14,7 @@ export default function Home() {
           Welcome to Hope Community Welfare Foundation
         </h1>
         <p className="text-xl text-gray-800 mb-6 max-w-3xl mx-auto">
-        A unique charitable welfare initiative focused on supporting the underprivileged while empowering individuals to grow financially through a sustainable team-based model.
+          A unique charitable welfare initiative focused on supporting the underprivileged while empowering individuals to grow financially through a sustainable team-based model.
         </p>
         <div className="mt-6">
           <Link to="/profile">
@@ -22,6 +22,12 @@ export default function Home() {
               Join Us
             </button>
           </Link>
+          <div className="mt-4 text-gray-800 text-sm">
+            <p>Please note that all donations made through this platform are non-refundable.</p>
+            <p className="mt-2 text-gray-600">
+              ದಯವಿಟ್ಟು ಗಮನಿಸಿ: ಈ ವೇದಿಕೆಯ ಮೂಲಕ ನೀಡಲಾದ ಎಲ್ಲಾ ದೇಣಿಗೆಗಳನ್ನು ಮರುಪಾವತಿಸಲಾಗುವುದಿಲ್ಲ.
+            </p>
+          </div>
         </div>
       </main>
       <Footer />
