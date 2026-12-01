@@ -1,14 +1,18 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Loading from '../smallcomponents/Loading';
 
+const PAGE_SIZE = 50;
+
 /**
- * Memoized Table Row Component for performance
+ * Memoized Table Row Component for performance.
+ * Only the row being edited receives `editedData`, so typing in one row
+ * doesn't re-render every other row.
  */
 const UserRow = React.memo(function UserRow({
   user,
   index,
-  editRow,
+  isEditing,
   editedData,
   control,
   onEdit,
@@ -17,99 +21,40 @@ const UserRow = React.memo(function UserRow({
   onDelete,
   setEditedData,
 }) {
+  const field = (key) => (
+    <input
+      type="text"
+      value={editedData[key] ?? ''}
+      onChange={(e) => setEditedData((prev) => ({ ...prev, [key]: e.target.value }))}
+      className="border p-2 rounded w-full"
+    />
+  );
+
   return (
     <tr
       className={`border-b border-gray-200 hover:bg-gray-100 ${index % 2 === 0 ? "bg-gray-50" : ""}`}
     >
       <td className="py-3 px-6 text-left">{index + 1}</td>
-      <td className="py-3 px-6 text-left">
-        {editRow === user.customerID ? (
-          <input
-            type="text"
-            value={editedData.name}
-            onChange={(e) => setEditedData({ ...editedData, name: e.target.value })}
-            className="border p-2 rounded w-full"
-          />
-        ) : user.name}
-      </td>
+      <td className="py-3 px-6 text-left">{isEditing ? field('name') : user.name}</td>
       <td className="py-3 px-6 text-left">{user.customerID}</td>
       <td className="py-3 px-6 text-left">
-        {editRow === user.customerID && control ? (
-          <input
-            type="text"
-            value={editedData.referenceId}
-            onChange={(e) => setEditedData({ ...editedData, referenceId: e.target.value })}
-            className="border p-2 rounded w-full"
-          />
-        ) : user.referenceId}
+        {isEditing && control ? field('referenceId') : user.referenceId}
       </td>
       <td className="py-3 px-6 text-left">
-        {editRow === user.customerID ? (
-          <input
-            type="text"
-            value={editedData.referenceCustomer}
-            onChange={(e) =>
-              setEditedData({ ...editedData, referenceCustomer: e.target.value })
-            }
-            className="border p-2 rounded w-full"
-          />
-        ) : user.referenceCustomer}
+        {isEditing ? field('referenceCustomer') : user.referenceCustomer}
+      </td>
+      <td className="py-3 px-6 text-left">{isEditing ? field('place') : user.place}</td>
+      <td className="py-3 px-6 text-left">{isEditing ? field('mobile') : user.mobile}</td>
+      <td className="py-3 px-6 text-left">
+        {isEditing ? field('child1') : user.child1 || "N/A"}
       </td>
       <td className="py-3 px-6 text-left">
-        {editRow === user.customerID ? (
-          <input
-            type="text"
-            value={editedData.place}
-            onChange={(e) => setEditedData({ ...editedData, place: e.target.value })}
-            className="border p-2 rounded w-full"
-          />
-        ) : user.place}
+        {isEditing ? field('child2') : user.child2 || "N/A"}
       </td>
-      <td className="py-3 px-6 text-left">
-        {editRow === user.customerID ? (
-          <input
-            type="text"
-            value={editedData.mobile}
-            onChange={(e) => setEditedData({ ...editedData, mobile: e.target.value })}
-            className="border p-2 rounded w-full"
-          />
-        ) : user.mobile}
-      </td>
-      <td className="py-3 px-6 text-left">
-        {editRow === user.customerID ? (
-          <input
-            type="text"
-            value={editedData.child1}
-            onChange={(e) => setEditedData({ ...editedData, child1: e.target.value })}
-            className="border p-2 rounded w-full"
-          />
-        ) : user.child1 ? user.child1 : "N/A"}
-      </td>
-      <td className="py-3 px-6 text-left">
-        {editRow === user.customerID ? (
-          <input
-            type="text"
-            value={editedData.child2}
-            onChange={(e) => setEditedData({ ...editedData, child2: e.target.value })}
-            className="border p-2 rounded w-full"
-          />
-        ) : user.child2 ? user.child2 : "N/A"}
-      </td>
-      <td className="py-3 px-6 text-left">
-        {editRow === user.customerID ? (
-          <input
-            type="text"
-            value={editedData.password}
-            onChange={(e) => setEditedData({ ...editedData, password: e.target.value })}
-            className="border p-2 rounded w-full"
-          />
-        ) : user.password}
-      </td>
-      <td className="py-3 px-6 text-left">
-        {user.joinedDate || "N/A"}
-      </td>
+      <td className="py-3 px-6 text-left">{isEditing ? field('password') : user.password}</td>
+      <td className="py-3 px-6 text-left">{user.joinedDate || "N/A"}</td>
       <td className="py-3 px-6 text-left flex gap-2">
-        {editRow === user.customerID ? (
+        {isEditing ? (
           <>
             <button
               onClick={onSave}
@@ -146,23 +91,122 @@ const UserRow = React.memo(function UserRow({
   );
 });
 
+const EMPTY = {};
+
 export default function Sheet() {
   const navigate = useNavigate();
   const [users, setUsers] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [matched, setMatched] = useState(0);
+  const [nextCursor, setNextCursor] = useState(null);
+  const [hasMore, setHasMore] = useState(true);
   const [loading, setLoading] = useState(false);
-  const [control, setControl] = useState(false);
+  const [error, setError] = useState('');
+  const [control] = useState(() => localStorage.getItem('control') === 'yes');
   const [editRow, setEditRow] = useState(null);
   const [editedData, setEditedData] = useState({});
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
-  const handleLogout = () => {
+  const abortRef = useRef(null);
+  const loadingRef = useRef(false);
+  const sentinelRef = useRef(null);
+
+  const handleLogout = useCallback(() => {
     localStorage.removeItem('token');
     localStorage.removeItem('control');
     navigate('/admin');
-  };
+  }, [navigate]);
 
-  const handleDelete = async (customerId) => {
+  /**
+   * Fetch one page. `cursor = null` means "start over" (first page / new search).
+   */
+  const fetchPage = useCallback(async (cursor, query) => {
+    const token = localStorage.getItem('token');
+    if (!token) return handleLogout();
+
+    // Cancel any in-flight request (e.g. an older search still loading)
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    loadingRef.current = true;
+    setLoading(true);
+    setError('');
+
+    const params = new URLSearchParams({ limit: PAGE_SIZE });
+    if (cursor) params.set('cursor', cursor);
+    if (query) params.set('search', query);
+
+    try {
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL}/admin/sheet/paginated?${params}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        }
+      );
+
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403) handleLogout();
+        throw new Error('Failed to fetch data');
+      }
+
+      const data = await response.json();
+
+      setUsers((prev) => (cursor ? [...prev, ...data.customers] : data.customers));
+      setNextCursor(data.nextCursor);
+      setHasMore(data.hasMore);
+      if (!cursor) {
+        setTotal(data.total ?? 0);
+        setMatched(data.matched ?? 0);
+      }
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      console.error('Error:', err);
+      setError('Failed to load users.');
+      setHasMore(false);
+    } finally {
+      if (abortRef.current === controller) {
+        loadingRef.current = false;
+        setLoading(false);
+      }
+    }
+  }, [handleLogout]);
+
+  // Reset & load first page whenever the search query changes (and on mount)
+  useEffect(() => {
+    setUsers([]);
+    setNextCursor(null);
+    setHasMore(true);
+    setEditRow(null);
+    setEditedData({});
+    fetchPage(null, searchQuery);
+  }, [searchQuery, fetchPage]);
+
+  // Abort pending request on unmount
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  // Infinite scroll: load next page when the sentinel becomes visible
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !hasMore) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && !loadingRef.current && nextCursor) {
+          fetchPage(nextCursor, searchQuery);
+        }
+      },
+      { rootMargin: '400px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, nextCursor, searchQuery, fetchPage]);
+
+  const handleSearch = () => setSearchQuery(searchInput.trim());
+
+  const handleDelete = useCallback(async (customerId) => {
     const token = localStorage.getItem('token');
     if (!token) return handleLogout();
 
@@ -171,28 +215,26 @@ export default function Sheet() {
         `${import.meta.env.VITE_API_URL}/admin/deleteuser/${customerId}`,
         {
           method: 'DELETE',
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
+          headers: { Authorization: `Bearer ${token}` },
         }
       );
 
-      if (!response.ok) {
-        throw new Error('Failed to delete user');
-      }
+      if (!response.ok) throw new Error('Failed to delete user');
 
-      setUsers(users.filter(user => user.customerID !== customerId));
+      setUsers((prev) => prev.filter((u) => u.customerID !== customerId));
+      setTotal((t) => Math.max(t - 1, 0));
+      setMatched((m) => Math.max(m - 1, 0));
     } catch (error) {
       console.error('Error:', error);
     }
-  };
+  }, [handleLogout]);
 
-  const handleEdit = (user) => {
+  const handleEdit = useCallback((user) => {
     setEditRow(user.customerID);
     setEditedData(user);
-  };
+  }, []);
 
-  const handleSave = async () => {
+  const handleSave = useCallback(async () => {
     const token = localStorage.getItem('token');
     if (!token) return handleLogout();
 
@@ -209,94 +251,29 @@ export default function Sheet() {
         }
       );
 
-      if (!response.ok) {
-        throw new Error('Failed to update user');
-      }
+      if (!response.ok) throw new Error('Failed to update user');
 
-      const updatedUser = await response.json();
-      setUsers(users.map(user => (user.customerID === editRow ? updatedUser.customer : user)));
+      const updated = await response.json();
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.customerID === editRow
+            ? { ...updated.customer, joinedDate: u.joinedDate }
+            : u
+        )
+      );
       setEditRow(null);
       setEditedData({});
     } catch (error) {
       console.error('Error:', error);
     }
-  };
+  }, [editRow, editedData, handleLogout]);
 
-  const handleCancel = () => {
+  const handleCancel = useCallback(() => {
     setEditRow(null);
     setEditedData({});
-  };
-
-  useEffect(() => {
-    const token = localStorage.getItem('token');
-    const adminControl = localStorage.getItem('control');
-
-    if (adminControl === 'yes') {
-      setControl(true);
-    }
-
-    if (!token) {
-      handleLogout();
-    } else {
-      setLoading(true);
-      fetch(`${import.meta.env.VITE_API_URL}/admin/sheet`, {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      })
-        .then((response) => {
-          if (!response.ok) {
-            if (response.status === 401 || response.status === 403) {
-              handleLogout();
-            }
-            throw new Error('Failed to fetch data');
-          }
-          return response.json();
-        })
-        .then((data) => {
-          if (data.customers) {
-            setUsers(data.customers);
-          } else {
-            console.error('Error fetching data:', data.message);
-          }
-        })
-        .catch((error) => {
-          console.error('Error:', error);
-        })
-        .finally(() => {
-          setLoading(false);
-        });
-    }
-    // eslint-disable-next-line
   }, []);
 
-  const handleInputChange = (e) => {
-    setSearchInput(e.target.value);
-  };
-
-  const handleSearch = () => {
-    setSearchQuery(searchInput);
-  };
-
-  // Memoized filter for performance
-  const filteredUsers = useMemo(() => {
-    const lowercasedQuery = searchQuery.trim().toLowerCase();
-    if (!lowercasedQuery) return users;
-    return users.filter((user) =>
-      (user.name && user.name.toLowerCase().includes(lowercasedQuery)) ||
-      (user.customerID && user.customerID.toLowerCase().includes(lowercasedQuery)) ||
-      (user.mobile && user.mobile.toLowerCase().includes(lowercasedQuery))
-    );
-  }, [users, searchQuery]);
-
-  if (loading) {
-    return (
-      <div className='w-full min-h-screen flex flex-col items-center justify-center'>
-        <Loading />
-      </div>
-    );
-  }
+  const isInitialLoad = loading && users.length === 0;
 
   return (
     <div className="flex flex-col items-center justify-center min-h-screen bg-gray-100 p-4">
@@ -346,16 +323,19 @@ export default function Sheet() {
         <div className="w-full">
           <div className=" w-fit bg-white border m-8 border-gray-300 rounded-lg shadow-md p-6">
             <h2 className="text-xl font-semibold text-gray-800 mb-4">Total Users</h2>
-            <p className="text-4xl font-bold text-green-500">{users.length}</p>
+            <p className="text-4xl font-bold text-green-500">{total}</p>
+            {searchQuery && (
+              <p className="text-sm text-gray-500 mt-2">{matched} matching "{searchQuery}"</p>
+            )}
           </div>
         </div>
         {/* Search Input */}
         <div className="flex p-4 items-center w-full gap-2">
           <input
             type="text"
-            placeholder="Search by Name or ID"
+            placeholder="Search by Name, ID or Mobile"
             value={searchInput}
-            onChange={handleInputChange}
+            onChange={(e) => setSearchInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') handleSearch();
             }}
@@ -387,23 +367,48 @@ export default function Sheet() {
               </tr>
             </thead>
             <tbody className="text-gray-600 text-sm font-light">
-              {filteredUsers.map((user, index) => (
-                <UserRow
-                  key={user.customerID}
-                  user={user}
-                  index={index}
-                  editRow={editRow}
-                  editedData={editedData}
-                  control={control}
-                  onEdit={handleEdit}
-                  onSave={handleSave}
-                  onCancel={handleCancel}
-                  onDelete={handleDelete}
-                  setEditedData={setEditedData}
-                />
-              ))}
+              {users.map((user, index) => {
+                const isEditing = editRow === user.customerID;
+                return (
+                  <UserRow
+                    key={user.customerID}
+                    user={user}
+                    index={index}
+                    isEditing={isEditing}
+                    editedData={isEditing ? editedData : EMPTY}
+                    control={control}
+                    onEdit={handleEdit}
+                    onSave={isEditing ? handleSave : undefined}
+                    onCancel={handleCancel}
+                    onDelete={handleDelete}
+                    setEditedData={setEditedData}
+                  />
+                );
+              })}
             </tbody>
           </table>
+        </div>
+
+        {/* Status / infinite-scroll sentinel */}
+        <div ref={sentinelRef} className="w-full flex flex-col items-center justify-center py-6">
+          {isInitialLoad && <Loading />}
+          {loading && users.length > 0 && (
+            <p className="text-gray-500 text-sm">Loading more...</p>
+          )}
+          {!loading && error && (
+            <button
+              onClick={() => fetchPage(users.length ? nextCursor : null, searchQuery)}
+              className="text-red-500 text-sm underline"
+            >
+              {error} Retry
+            </button>
+          )}
+          {!loading && !error && users.length === 0 && (
+            <p className="text-gray-500 text-sm">No users found.</p>
+          )}
+          {!loading && !error && !hasMore && users.length > 0 && (
+            <p className="text-gray-400 text-sm">All {users.length} users loaded</p>
+          )}
         </div>
       </div>
     </div>
